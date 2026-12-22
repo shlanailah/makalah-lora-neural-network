@@ -35,24 +35,25 @@ def read(results: Path, name: str) -> dict | None:
 
 
 def fig_spectrum(e3: dict, out: Path) -> None:
-    """Gambar 1: spektrum nilai singular Delta W vs matriks acak, satu panel per lapisan."""
-    layers = e3["per_seed"][0]["layers"]
-    fig, axes = plt.subplots(1, len(layers), figsize=(7.2, 2.4))
-    for ax, info in zip(axes, layers):
-        s = np.array(info["singular_values"])
-        s_rand = np.array(info["singular_values_random"])
+    """Gambar 1: spektrum nilai singular Delta W vs matriks acak (rata-rata semua seed)."""
+    seeds = e3["per_seed"]
+    n_layers = len(seeds[0]["layers"])
+    fig, axes = plt.subplots(1, n_layers, figsize=(7.2, 2.5))
+    for i, ax in enumerate(axes):
+        s = np.mean([sd["layers"][i]["singular_values"] for sd in seeds], axis=0)
+        s_rand = np.mean([sd["layers"][i]["singular_values_random"] for sd in seeds], axis=0)
         k = np.arange(1, len(s) + 1)
         ax.semilogy(k, s, color=COLOR_MAIN, label="\u0394W fine-tuning")
         ax.semilogy(k, s_rand, color=COLOR_ALT, linestyle="--", label="acak, norma sama")
         # nilai singular ~0 (efek pembulatan) tidak informatif; potong sumbu y
         ax.set_ylim(bottom=max(s.max(), s_rand.max()) * 1e-4)
-        m, n = info["shape"]
-        ax.set_title(f"Lapisan {info['layer'] + 1} ({m}\u00d7{n})")
+        m, n = seeds[0]["layers"][i]["shape"]
+        ax.set_title(f"Lapisan {i + 1} ({m}\u00d7{n})", fontsize=9)
         ax.set_xlabel("indeks nilai singular")
-    axes[0].set_ylabel("nilai singular (skala log)")
-    axes[0].legend(frameon=False, fontsize=7)
+    axes[0].set_ylabel("nilai singular (log)")
+    axes[0].legend(frameon=False, fontsize=8)
     fig.tight_layout()
-    fig.savefig(out / "gambar1_spektrum_nilai_singular.png")
+    fig.savefig(out / "gambar1_spektrum_nilai_singular.png", dpi=200)
     plt.close(fig)
 
 
@@ -85,21 +86,24 @@ def fig_accuracy_vs_rank(e2: dict, e3: dict | None, e4: dict, out: Path) -> None
     ax.errorbar(ranks, np.array(mean) * 100, yerr=np.array(std) * 100, marker="o", markersize=3,
                 capsize=2, color=COLOR_MAIN, label="LoRA (dilatih)")
     if e3:
-        tr = e3["per_seed"][0]["truncated"]
-        ax.plot([t["rank"] for t in tr], [t["accuracy"] * 100 for t in tr], marker="s",
-                markersize=3, linestyle="--", color=COLOR_ALT, label="\u0394W penuh dipotong (SVD)")
+        cut = {r: [c["accuracy"] * 100 for sd in e3["per_seed"] for c in sd["truncated"] if c["rank"] == r]
+               for r in ranks}
+        ax.errorbar(ranks, [np.mean(cut[r]) for r in ranks], yerr=[np.std(cut[r]) for r in ranks],
+                    marker="s", markersize=3, capsize=2, linestyle="--", color=COLOR_ALT,
+                    label="\u0394W penuh dipotong (SVD)")
     full = np.mean([x["accuracy"] for x in e2["full"]]) * 100
     head = np.mean([x["accuracy"] for x in e2["output_only"]]) * 100
     ax.axhline(full, color=COLOR_REF, linewidth=0.9, label="fine-tuning penuh")
+    ax.axhline(0.95 * full, color=COLOR_REF, linewidth=0.8, linestyle="-.", label="95% fine-tuning penuh")
     ax.axhline(head, color=COLOR_REF, linewidth=0.9, linestyle=":", label="lapisan output saja")
     ax.set_xscale("log", base=2)
     ax.set_xticks(ranks)
     ax.set_xticklabels([str(r) for r in ranks])
     ax.set_xlabel("rank r")
     ax.set_ylabel("akurasi uji (%)")
-    ax.legend(frameon=False, fontsize=7)
+    ax.legend(frameon=False, fontsize=6.5, loc="lower right")
     fig.tight_layout()
-    fig.savefig(out / "gambar3_akurasi_vs_rank.png")
+    fig.savefig(out / "gambar3_akurasi_vs_rank.png", dpi=200)
     plt.close(fig)
 
 
